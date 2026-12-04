@@ -1,0 +1,24 @@
+# Run locally against REAL Google Cloud (Storage, Pub/Sub, Gemini):
+#   docker compose -f docker-compose.yml -f docker-compose.gcp.yml up -d --build
+# Credentials come from `gcloud auth application-default login`, mounted read-only. No key files.
+services:
+  app-processor:
+    environment:
+      ENV_MODE: gcp
+      GCS_BUCKET: ${GCS_BUCKET}
+      GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT}
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/adc.json
+    volumes:
+      - ${HOME}/.config/gcloud/application_default_credentials.json:/secrets/adc.json:ro
+
+  ai-worker:
+    environment:
+      ENV_MODE: gcp
+      ANALYZER: gemini
+      GEMINI_MODEL: ${GEMINI_MODEL}
+      GCS_BUCKET: ${GCS_BUCKET}
+      GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT}
+      PUBSUB_SUBSCRIPTION: asset-uploads-local
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/adc.json
+    volumes:
+      - ${HOME}/.config/gcloud/application_default_credentials.json:/secrets/adc.json:ro

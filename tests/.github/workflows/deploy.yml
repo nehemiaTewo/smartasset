@@ -1,0 +1,82 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  REGION: us-central1
+  REPO: us-central1-docker.pkg.dev/smartasset-nt-2026/smartasset
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: assets_db
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: PHP syntax check
+        run: docker run --rm -v "$PWD/app/src:/src" php:8.3-cli sh -c 'for f in /src/*.php; do php -l "$f" || exit 1; done'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Worker unit tests (Gemini and Cloud Storage are faked)
+        run: |
+          pip install -r worker/requirements.txt pytest
+          pytest tests -v
+
+      - name: Build both images (proves the Dockerfiles work)
+        run: |
+          docker build -t app-processor:test ./app
+          docker build -t ai-worker:test ./worker
+
+  deploy:
+    name: Deploy to Cloud Run
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # keyless login to Google Cloud (Workload Identity Federation): no key file stored anywhere
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/1013534480450/locations/global/workloadIdentityPools/github/providers/github-provider
+          service_account: github-deployer-sa@smartasset-nt-2026.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Build and push images (tagged with the commit SHA)
+        run: |
+          gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
+          docker build -t $REPO/app-processor:${{ github.sha }} ./app
+          docker build -t $REPO/ai-worker:${{ github.sha }} ./worker
+          docker push $REPO/app-processor:${{ github.sha }}
+          docker push $REPO/ai-worker:${{ github.sha }}
+
+      - name: Deploy new revisions (settings, secrets and Cloud SQL link are kept)
+        run: |
+          gcloud run deploy ai-worker --image=$REPO/ai-worker:${{ github.sha }} --region=$REGION --quiet
+          gcloud run deploy app-processor --image=$REPO/app-processor:${{ github.sha }} --region=$REGION --quiet
+
+      - name: Smoke test the live site
+        run: |
+          URL=$(gcloud run services describe app-processor --region=$REGION --format='value(status.url)')
+          curl -sf "$URL" | grep -q "Smart Asset Platform"
+          echo "Live at $URL"
