@@ -31,6 +31,7 @@ class FakeResponse:
 class FakeModels:
     def generate_content(self, model, contents, config):
         data = contents[0].inline_data.data.decode()
+        state["last_mime"] = contents[0].inline_data.mime_type
         assert config.response_mime_type == "application/json"   # structured output requested
         if "ratelimited" in data:
             state["rate_limited_calls"] += 1
@@ -140,3 +141,10 @@ def test_bad_ai_response_fails_gracefully(db):
 
 def test_health_check():
     assert urllib.request.urlopen(f"http://127.0.0.1:{PORT}/").status == 200
+
+
+def test_audio_mime_is_normalized_for_gemini(db):
+    asset = add(db, "memo.m4a", "audio/x-m4a", "audio")
+    assert push("memo.m4a") == 204
+    assert state["last_mime"] == "audio/m4a"
+    assert row(db, asset)["status"] == "done"

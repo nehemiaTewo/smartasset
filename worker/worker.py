@@ -190,6 +190,9 @@ PROMPTS = {
                   "tags": {"type": "ARRAY", "items": {"type": "STRING"}}}}),
 }
 
+# PHP reports some audio types with an "x-" prefix; Gemini expects the standard names
+GEMINI_MIME = {"audio/x-m4a": "audio/m4a", "audio/x-wav": "audio/wav"}
+
 _client = None
 
 
@@ -207,7 +210,7 @@ def gemini_analyze(data, mime, file_type):
     try:
         resp = gemini_client().models.generate_content(
             model=GEMINI_MODEL,
-            contents=[types.Part.from_bytes(data=data, mime_type=mime), prompt],
+                contents=[types.Part.from_bytes(data=data, mime_type=GEMINI_MIME.get(mime, mime)), prompt],
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",   # structured JSON output
                 response_schema=schema,
