@@ -78,5 +78,5 @@ jobs:
       - name: Smoke test the live site
         run: |
           URL=$(gcloud run services describe app-processor --region=$REGION --format='value(status.url)')
-          curl -sf "$URL" | grep -q "Smart Asset Platform"
+          curl -sfL "$URL" | grep -q "Smart Assets"
           echo "Live at $URL"
